@@ -1,0 +1,481 @@
+<div id="wrap">
+  <div id="stage">
+    <canvas id="gl"></canvas>
+    <video id="vid" playsinline muted loop preload="auto"></video>
+    <div id="shade"></div>
+
+    <header id="top">
+      <div class="brand">VELVET</div>
+      <input id="repo" spellcheck="false" autocomplete="off" placeholder="github-user/repo">
+      <button id="load">LOAD</button>
+      <div id="modes">
+        <button data-m="tease" class="on">TEASE</button>
+        <button data-m="gallery">GALLERY</button>
+        <button data-m="close">CLOSE</button>
+        <button data-m="free">FREE</button>
+      </div>
+      <button id="snd" title="sound">♪</button>
+    </header>
+
+    <div id="cap"></div>
+
+    <footer id="bot">
+      <button id="prev">‹</button>
+      <div id="ticks"></div>
+      <button id="next">›</button>
+    </footer>
+
+    <div id="intro">
+      <h1>VELVET</h1>
+      <p>Paste your public repo path (<code>user/repo</code>). Stills go in <code>img/01.jpg</code>…<code>img/12.jpg</code>, motion beats in <code>vid/13.mp4</code>…<code>vid/16.mp4</code>, then hit LOAD.</p>
+      <ul>
+        <li>click — advance (TEASE)</li>
+        <li>drag / wheel — pan, zoom</li>
+        <li>double-click — reset camera</li>
+        <li>space / arrows — step</li>
+        <li>H — hide chrome</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body,#wrap{background:#08070a;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  #wrap{display:flex;justify-content:center;padding:0}
+  #stage{position:relative;width:100%;max-width:700px;aspect-ratio:9/16;overflow:hidden;background:#0d0b10;cursor:crosshair;touch-action:none;user-select:none}
+  #gl,#vid{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #vid{opacity:0;transition:opacity .5s;object-fit:cover}
+  #vid.on{opacity:1}
+  #shade{position:absolute;inset:0;pointer-events:none;background:
+    linear-gradient(to bottom,rgba(0,0,0,.55),rgba(0,0,0,0) 16%,rgba(0,0,0,0) 78%,rgba(0,0,0,.6))}
+
+  header,footer{position:absolute;left:0;right:0;display:flex;align-items:center;gap:8px;padding:12px 14px;z-index:5;transition:opacity .3s}
+  header{top:0}
+  footer{bottom:0;gap:10px}
+  .hidden header,.hidden footer,.hidden #cap{opacity:0;pointer-events:none}
+
+  .brand{font-size:12px;letter-spacing:.34em;font-weight:700;color:#f3e7e9;text-shadow:0 1px 8px #000;white-space:nowrap}
+
+  #repo{flex:1;min-width:0;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.16);color:#f3e7e9;
+    font:11px ui-monospace,monospace;padding:6px 8px;border-radius:4px;backdrop-filter:blur(6px);outline:none}
+  #repo:focus{border-color:#c4768a}
+
+  button{background:rgba(0,0,0,.42);border:1px solid rgba(255,255,255,.16);color:#e8d9dc;
+    font:10px/1 ui-sans-serif,system-ui;letter-spacing:.14em;padding:7px 9px;border-radius:4px;cursor:pointer;
+    backdrop-filter:blur(6px);transition:.18s;white-space:nowrap}
+  button:hover{background:rgba(196,118,138,.3);border-color:#c4768a;color:#fff}
+  button.on{background:#c4768a;border-color:#c4768a;color:#150a0e;font-weight:700}
+  #modes{display:flex;gap:5px}
+  #snd{font-size:13px;padding:6px 9px}
+
+  #ticks{flex:1;display:flex;gap:3px;align-items:center}
+  #ticks i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.22);cursor:pointer;transition:.25s}
+  #ticks i.done{background:#c4768a}
+  #ticks i.now{background:#fff;height:6px}
+  #ticks i.vid::after{content:'';display:block;height:3px;margin-top:-1px;background:repeating-linear-gradient(90deg,#fff4 0 2px,transparent 2px 4px)}
+
+  #cap{position:absolute;left:16px;bottom:44px;z-index:5;color:#e9d7da;font:10px ui-monospace,monospace;
+    letter-spacing:.2em;text-transform:uppercase;text-shadow:0 1px 6px #000;transition:opacity .3s}
+
+  #intro{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;justify-content:center;
+    padding:32px;gap:12px;background:radial-gradient(ellipse at 50% 40%,#1a1014,#08070a 75%);color:#d9c6c9}
+  #intro h1{font-size:26px;letter-spacing:.4em;color:#f5e9eb;font-weight:300}
+  #intro p{font-size:12px;line-height:1.7;max-width:350px;color:#a8929a}
+  #intro code{color:#c4768a;font-size:11px}
+  #intro ul{list-style:none;font-size:11px;line-height:2;color:#8d7a82;margin-top:6px;
+    border-top:1px solid rgba(255,255,255,.09);padding-top:12px}
+  #intro.gone{display:none}
+</style>
+
+<script>
+(() => {
+  const SHOTS = [
+    ["i","01","slip dress"], ["i","02","straps down"], ["i","03","at the hips"],
+    ["i","04","bra unhooked"], ["i","05","topless"], ["i","06","panties down"],
+    ["i","07","bare"], ["i","08","rear view"], ["i","09","edge of the bed"],
+    ["i","10","on her back"], ["i","11","close"], ["i","12","face and chest"],
+    ["v","13","the toy"], ["v","14","against her"], ["v","15","inside"], ["v","16","payoff"]
+  ];
+  const N = SHOTS.length;
+
+  const stage = document.getElementById('stage');
+  const canvas = document.getElementById('gl');
+  const video = document.getElementById('vid');
+  const capEl = document.getElementById('cap');
+  const intro = document.getElementById('intro');
+  const ticksEl = document.getElementById('ticks');
+  const repoEl = document.getElementById('repo');
+
+  let repo = localStorage.getItem('velvet.repo') || '';
+  repoEl.value = repo;
+
+  const gl = canvas.getContext('webgl2', {antialias:false, alpha:false});
+  if (!gl) { intro.innerHTML = '<h1>NO WEBGL2</h1>'; return; }
+
+  const VS = `#version 300 es
+  in vec2 a; void main(){ gl_Position = vec4(a,0.0,1.0); }`;
+  const FS = `#version 300 es
+  precision highp float;
+  out vec4 outColor;
+  uniform sampler2D uA, uB;
+  uniform vec2 uRes, uPan;
+  uniform float uTime, uZoom, uProg, uPulse, uHeat, uMode, uTint;
+  float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+  void main(){
+    vec2 uv = gl_FragCoord.xy/uRes; uv.y = 1.0-uv.y;
+    float va = uRes.x/uRes.y, ia = 9.0/16.0;
+    vec2 p = (uv-0.5)*vec2(va,1.0)/uZoom;
+    float cover = max(1.0, va/ia);
+    vec2 iuv = p/(vec2(ia,1.0)*cover) + 0.5 + uPan;
+    iuv += vec2(sin(iuv.y*13.0+uTime*1.7), cos(iuv.x*10.0+uTime*1.3))*0.0018*(0.35+uHeat);
+    float n = hash(floor(iuv*300.0))*0.62 + hash(floor(iuv*70.0)+3.7)*0.38;
+    float edge = smoothstep(0.0,0.20,abs(n-uProg));
+    vec2 sp = vec2((n-uProg)*0.028*(1.0-edge),0.0);
+    vec3 a = texture(uA,iuv).rgb;
+    vec3 b = texture(uB,iuv+sp).rgb;
+    float mk = smoothstep(n-0.035,n+0.035,uProg);
+    vec3 col = mix(a,b,mk);
+    col.r = mix(col.r, texture(uB,iuv+sp*2.4).r, (1.0-edge)*0.55);
+    col.b = mix(col.b, texture(uA,iuv-sp*2.4).b, (1.0-edge)*0.55);
+    vec2 t = 1.7/uRes;
+    vec3 bl = texture(uA,iuv+vec2(t.x,0.)).rgb + texture(uA,iuv-vec2(t.x,0.)).rgb
+            + texture(uA,iuv+vec2(0.,t.y)).rgb + texture(uA,iuv-vec2(0.,t.y)).rgb;
+    bl *= 0.25; bl = max(bl-0.63,0.0);
+    col += bl*0.6;
+    col = mix(col, col*vec3(1.07,1.0,0.955), 0.55);
+    col = (col-0.5)*(1.0+uMode*0.10)+0.5;
+    col *= 1.0 + uPulse*0.075;
+    col *= 1.0 + uTint*0.02;
+    float d = length((uv-0.5)*vec2(va,1.0));
+    col *= 1.0 - smoothstep(0.30,0.80,d)*0.5;
+    col += (hash(gl_FragCoord.xy+fract(uTime)*97.3)-0.5)*0.032;
+    outColor = vec4(col,1.0);
+  }`;
+
+  function sh(type, src){
+    const s = gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s,gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER,VS));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER,FS));
+  gl.linkProgram(prog); gl.useProgram(prog);
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+  const aLoc = gl.getAttribLocation(prog,'a');
+  gl.enableVertexAttribArray(aLoc);
+  gl.vertexAttribPointer(aLoc,2,gl.FLOAT,false,0,0);
+
+  const U = {};
+  ['uA','uB','uRes','uPan','uTime','uZoom','uProg','uPulse','uHeat','uMode','uTint']
+    .forEach(k => U[k] = gl.getUniformLocation(prog,k));
+
+  function tex(){
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    return t;
+  }
+  const tA = tex(), tB = tex();
+  gl.uniform1i(U.uA,0); gl.uniform1i(U.uB,1);
+  const blank = new Uint8Array([14,11,16,255]);
+  [[0,tA],[1,tB]].forEach(([unit,t]) => {
+    gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,blank);
+  });
+
+  let idx = 0, progVal = 0, trans = false, ready = false, vidMode = false;
+  let zoom = 1, targetZoom = 1, panX = 0, panY = 0, tPanX = 0, tPanY = 0;
+  let drag = null, mx = 0, my = 0, pulse = 0, mode = 'tease', muted = false, hideUI = false;
+  let autoT = 0, beatT = 0, t0 = performance.now();
+
+  function resize(){
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.round(stage.clientWidth*dpr);
+    canvas.height = Math.round(stage.clientHeight*dpr);
+    gl.viewport(0,0,canvas.width,canvas.height);
+  }
+  new ResizeObserver(resize).observe(stage);
+  resize();
+
+  let dbp = null;
+  function db(){
+    if (!dbp) dbp = new Promise(res => {
+      const r = indexedDB.open('velvet',1);
+      r.onupgradeneeded = () => r.result.createObjectStore('img');
+      r.onsuccess = () => res(r.result); r.onerror = () => res(null);
+    });
+    return dbp;
+  }
+  async function cacheGet(k){
+    try { const d = await db(); if (!d) return null;
+      return await new Promise(res => {
+        const q = d.transaction('img').objectStore('img').get(k);
+        q.onsuccess = () => res(q.result || null); q.onerror = () => res(null);
+      });
+    } catch(e){ return null; }
+  }
+  async function cachePut(k,b){
+    try { const d = await db(); if (!d) return;
+      d.transaction('img','readwrite').objectStore('img').put(b,k);
+    } catch(e){}
+  }
+
+  const imgs = new Array(N).fill(null);
+  const vids = new Array(N).fill(null);
+  function urlFor(i){
+    const [k,f] = SHOTS[i];
+    return `https://cdn.jsdelivr.net/gh/${repo}@main/${k === 'i' ? 'img' : 'vid'}/${f}.${k === 'i' ? 'jpg' : 'mp4'}`;
+  }
+
+  async function grab(i){
+    if (imgs[i]) return imgs[i];
+    const [kind,file] = SHOTS[i];
+    const key = repo+'/'+kind+file;
+    let blob = await cacheGet(key);
+    if (!blob){
+      const r = await fetch(urlFor(i), {mode:'cors', cache:'force-cache'});
+      if (!r.ok) throw new Error('HTTP '+r.status);
+      blob = await r.blob();
+      cachePut(key, blob);
+    }
+    const url = URL.createObjectURL(blob);
+    if (kind === 'v'){
+      const v = document.createElement('video');
+      v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+      await new Promise((res,rej) => { v.onloadeddata = res; v.onerror = rej; });
+      vids[i] = v;
+      const c = document.createElement('canvas');
+      c.width = v.videoWidth; c.height = v.videoHeight;
+      c.getContext('2d').drawImage(v,0,0);
+      imgs[i] = c;
+      return c;
+    }
+    const im = new Image(); im.decoding = 'async';
+    await new Promise((res,rej) => { im.onload = res; im.onerror = rej; im.src = url; });
+    imgs[i] = im;
+    return im;
+  }
+
+  function upload(i, target){
+    const im = imgs[i]; if (!im) return false;
+    gl.bindTexture(gl.TEXTURE_2D, target);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);
+    return true;
+  }
+
+  function setVideo(i){
+    const v = vids[i];
+    if (v){
+      if (video.src !== v.src) video.src = v.src;
+      video.muted = muted; video.play().catch(()=>{});
+      video.classList.add('on'); vidMode = true;
+    } else {
+      video.pause(); video.classList.remove('on'); vidMode = false;
+    }
+  }
+
+  function show(i, instant){
+    i = ((i % N) + N) % N;
+    if (!imgs[i]) return;
+    if (instant){
+      upload(i, tA); idx = i; progVal = 0; trans = false; setVideo(i); updateUI(); return;
+    }
+    if (!upload(i, tB)) return;
+    idx = i; progVal = 0; trans = true;
+    video.pause(); video.classList.remove('on'); vidMode = false;
+    updateUI();
+  }
+
+  function step(d){
+    if (!ready) return;
+    const nx = ((idx + d) % N + N) % N;
+    if (!imgs[nx]){
+      const dir = d > 0 ? 1 : -1;
+      for (let k = 1; k <= N; k++){
+        const c = ((nx + dir*k) % N + N) % N;
+        if (imgs[c]) { show(c); return; }
+      }
+      return;
+    }
+    show(nx); pulse = 1;
+  }
+
+  let ac = null, padG = null;
+  function audio(){
+    if (ac) return;
+    try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ return; }
+    padG = ac.createGain(); padG.gain.value = 0; padG.connect(ac.destination);
+    const f = ac.createBiquadFilter(); f.type='lowpass'; f.frequency.value=560; f.Q.value=0.7; f.connect(padG);
+    [55,82.5,110,164.81].forEach((hz,i) => {
+      const o = ac.createOscillator(); o.type='sawtooth'; o.frequency.value=hz;
+      const g = ac.createGain(); g.gain.value = 0.15/(i+1);
+      o.connect(g); g.connect(f); o.start();
+    });
+    const lfo = ac.createOscillator(); lfo.frequency.value = 0.13;
+    const lg = ac.createGain(); lg.gain.value = 170;
+    lfo.connect(lg); lg.connect(f.frequency); lfo.start();
+    padG.gain.linearRampToValueAtTime(muted ? 0 : 0.09, ac.currentTime+4);
+  }
+  function thump(){
+    if (!ac || muted) return;
+    const t = ac.currentTime;
+    const o = ac.createOscillator(); o.type='sine';
+    o.frequency.setValueAtTime(76,t); o.frequency.exponentialRampToValueAtTime(36,t+0.2);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(0.42,t+0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+0.36);
+    o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t+0.42);
+  }
+
+  function updateUI(){
+    capEl.textContent = String(idx+1).padStart(2,'0') + ' — ' + SHOTS[idx][2];
+    [...ticksEl.children].forEach((el,k) => el.className = k === idx ? 'now' : (k < idx ? 'done' : ''));
+  }
+  for (let i = 0; i < N; i++){
+    const el = document.createElement('i');
+    if (SHOTS[i][0] === 'v') el.classList.add('vid');
+    el.onclick = () => { if (imgs[i]) { show(i); pulse = 1; } };
+    ticksEl.appendChild(el);
+  }
+
+  document.querySelectorAll('#modes button').forEach(b => {
+    b.onclick = () => {
+      mode = b.dataset.m;
+      document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x === b));
+      autoT = 0; targetZoom = mode === 'close' ? 1.3 : 1;
+      tPanY = mode === 'close' ? -0.06 : 0;
+    };
+  });
+
+  document.getElementById('prev').onclick = () => step(-1);
+  document.getElementById('next').onclick = () => step(1);
+  document.getElementById('snd').onclick = () => {
+    muted = !muted;
+    document.getElementById('snd').classList.toggle('on', !muted);
+    video.muted = muted;
+    if (padG) padG.gain.linearRampToValueAtTime(muted ? 0 : 0.09, ac.currentTime+0.4);
+    if (!muted) audio();
+  };
+
+  document.getElementById('load').onclick = () => start(repoEl.value.trim());
+  repoEl.onkeydown = e => { if (e.key === 'Enter') start(repoEl.value.trim()); };
+
+  async function start(r){
+    r = (r || '').replace(/^https?:\/\/(cdn\.)?jsdelivr\.net\/gh\//,'').replace(/^\/+|\/+$/g,'').replace(/@.*$/,'');
+    if (!r) return;
+    repo = r; localStorage.setItem('velvet.repo', r);
+    intro.classList.add('gone'); ready = false;
+    try {
+      await grab(0);
+      show(0, true); ready = true; audio();
+      for (let i = 1; i < N; i++) grab(i).catch(()=>{});
+    } catch(e){
+      intro.classList.remove('gone');
+      intro.querySelector('p').innerHTML = 'Could not load <code>' + urlFor(0) + '</code><br>Repo must be public, branch <code>main</code>, files named as listed.';
+    }
+  }
+
+  stage.addEventListener('pointerdown', e => {
+    audio();
+    if (e.target.closest('header,footer')) return;
+    drag = { x:e.clientX, y:e.clientY, px:panX, py:panY, moved:0 };
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', e => {
+    const r = stage.getBoundingClientRect();
+    mx = ((e.clientX-r.left)/r.width - 0.5)*2;
+    my = ((e.clientY-r.top)/r.height - 0.5)*2;
+    if (!drag) return;
+    drag.moved += Math.abs(e.clientX-drag.x) + Math.abs(e.clientY-drag.y);
+    const k = 0.0009/zoom;
+    tPanX = drag.px - (e.clientX-drag.x)*k;
+    tPanY = drag.py - (e.clientY-drag.y)*k;
+    clampPan();
+  });
+  stage.addEventListener('pointerup', () => {
+    const wasDrag = drag && drag.moved > 12; drag = null;
+    if (!wasDrag && mode === 'tease') step(1);
+  });
+  stage.addEventListener('wheel', e => {
+    e.preventDefault();
+    targetZoom = Math.max(1, Math.min(2.6, targetZoom * (e.deltaY < 0 ? 1.12 : 0.9)));
+    clampPan();
+  }, {passive:false});
+  stage.addEventListener('dblclick', () => { targetZoom = 1; tPanX = tPanY = 0; });
+
+  function clampPan(){
+    const lim = (targetZoom-1)*0.5 + 0.02;
+    tPanX = Math.max(-lim, Math.min(lim, tPanX));
+    tPanY = Math.max(-lim, Math.min(lim, tPanY));
+  }
+
+  addEventListener('keydown', e => {
+    if (e.target === repoEl) return;
+    if (e.key === 'ArrowRight' || e.key === ' '){ e.preventDefault(); step(1); }
+    if (e.key === 'ArrowLeft'){ e.preventDefault(); step(-1); }
+    if (e.key.toLowerCase() === 'h'){ hideUI = !hideUI; document.body.classList.toggle('hidden', hideUI); }
+  });
+
+  function frame(now){
+    const dt = Math.min(50, now - t0); t0 = now;
+    const time = now/1000;
+
+    if (trans){
+      progVal += dt/900;
+      if (progVal >= 1){ progVal = 1; trans = false; upload(idx, tA); setVideo(idx); }
+    }
+
+    zoom += (targetZoom - zoom)*0.09;
+    panX += (tPanX - panX)*0.12;
+    panY += (tPanY - panY)*0.12;
+
+    if (!vidMode){
+      const drift = Math.sin(time*0.19)*0.006 + Math.sin(time*0.07)*0.004;
+      const kb = 1 + (mode === 'free' ? 0 : 0.035*(0.5+0.5*Math.sin(time*0.13)));
+      gl.uniform2f(U.uRes, canvas.width, canvas.height);
+      gl.uniform2f(U.uPan, panX + mx*0.013/zoom, panY + my*0.010/zoom + drift);
+      gl.uniform1f(U.uTime, time);
+      gl.uniform1f(U.uZoom, zoom*kb);
+      gl.uniform1f(U.uProg, progVal);
+      gl.uniform1f(U.uPulse, pulse);
+      gl.uniform1f(U.uHeat, idx/(N-1));
+      gl.uniform1f(U.uMode, mode === 'close' ? 1 : 0);
+      gl.uniform1f(U.uTint, idx/(N-1));
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,tA);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,tB);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    } else {
+      video.style.transform = `scale(${zoom}) translate(${panX*100}%, ${panY*100}%)`;
+    }
+
+    pulse *= 0.94;
+
+    if (ready && (mode === 'gallery' || mode === 'close')){
+      autoT += dt;
+      const isVid = SHOTS[idx][0] === 'v';
+      const span = isVid ? 5400 : (mode === 'close' ? 3000 : 5600);
+      if (autoT > span){ autoT = 0; step(1); }
+    }
+
+    if (ac && !muted){
+      beatT += dt;
+      const rate = mode === 'close' ? 560 : 1350 - (idx/(N-1))*650;
+      if (beatT > rate){ beatT = 0; thump(); pulse = Math.max(pulse, 0.55); }
+    }
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  if (repo) start(repo); else updateUI();
+})();
+</script>
